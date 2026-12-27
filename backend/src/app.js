@@ -4,13 +4,20 @@ const pool = require("./config/database");
 const authRoutes = require("./routes/authRoutes");
 const donorRoutes = require("./routes/donorRoutes");
 const bloodRequestRoutes = require("./routes/bloodRequestRoutes");
-
+const contactRequestRoutes = require("./routes/contactRequestRoutes");
+const messageRoutes = require("./routes/messageRoutes");
+const notificationRoutes = require("./routes/notificationRoutes");
 const app = express();
 app.use("/uploads", express.static(path.join(__dirname, "../uploads")));
 app.use(express.json());
 app.use("/api/auth", authRoutes);
 app.use("/api/donors", donorRoutes);
 app.use("/api/blood-requests", bloodRequestRoutes);
+app.use("/api/contact-requests", contactRequestRoutes);
+app.use("/api/contact-requests", messageRoutes);
+app.use("/api/notifications", notificationRoutes);
+
+
 
 
 app.get("/", (req, res) => {
