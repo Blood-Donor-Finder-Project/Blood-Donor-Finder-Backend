@@ -16,9 +16,25 @@ const createBloodRequest = async (req, res) => {
         const userId = req.user.id;
 
         // Validate required fields
-        if (!hospital_id || !blood_group || !quantity) {
+        if (
+            hospital_id === undefined ||
+            hospital_id === null ||
+            blood_group === undefined ||
+            blood_group === null ||
+            quantity === undefined ||
+            quantity === null
+        ) {
             return res.status(400).json({
                 message: "Hospital, blood group, and quantity are required"
+            });
+        }
+
+        // Validate hospital ID
+        const hospitalId = Number(hospital_id);
+
+        if (!Number.isInteger(hospitalId) || hospitalId <= 0) {
+            return res.status(400).json({
+                message: "Invalid hospital ID"
             });
         }
 
@@ -28,14 +44,21 @@ const createBloodRequest = async (req, res) => {
             "AB+", "AB-", "O+", "O-"
         ];
 
-        if (!validBloodGroups.includes(blood_group.toUpperCase())) {
+        if (
+            typeof blood_group !== "string" ||
+            !validBloodGroups.includes(blood_group.trim().toUpperCase())
+        ) {
             return res.status(400).json({
                 message: "Invalid blood group"
             });
         }
 
         // Validate quantity
-        if (!Number.isInteger(quantity) || quantity <= 0) {
+        if (
+            typeof quantity !== "number" ||
+            !Number.isInteger(quantity) ||
+            quantity <= 0
+        ) {
             return res.status(400).json({
                 message: "Quantity must be a positive whole number"
             });
@@ -48,14 +71,27 @@ const createBloodRequest = async (req, res) => {
             "emergency"
         ];
 
-        const requestUrgency = urgency || "normal";
+        const requestUrgency = urgency === undefined ? "normal" : urgency;
 
-        if (!validUrgencies.includes(requestUrgency)) {
+        if (
+            typeof requestUrgency !== "string" ||
+            !validUrgencies.includes(requestUrgency)
+        ) {
             return res.status(400).json({
                 message: "Invalid urgency"
             });
         }
 
+        // Validate description
+        if (
+            description !== undefined &&
+            description !== null &&
+            typeof description !== "string"
+        ) {
+            return res.status(400).json({
+                message: "Description must be a string"
+            });
+        }
         // Find requester profile
         const requesterResult = await pool.query(
             `SELECT id
@@ -71,13 +107,12 @@ const createBloodRequest = async (req, res) => {
         }
 
         const requesterId = requesterResult.rows[0].id;
-
         // Check hospital
         const hospitalResult = await pool.query(
             `SELECT id
              FROM hospitals
              WHERE id = $1 AND is_active = true`,
-            [hospital_id]
+            [hospitalId]
         );
 
         if (hospitalResult.rows.length === 0) {
@@ -100,8 +135,8 @@ const createBloodRequest = async (req, res) => {
             RETURNING *`,
             [
                 requesterId,
-                hospital_id,
-                blood_group.toUpperCase(),
+                hospitalId,
+                blood_group.trim().toUpperCase(),
                 quantity,
                 requestUrgency,
                 description?.trim() || null
@@ -187,8 +222,14 @@ const cancelBloodRequest = async (req, res) => {
         // Get logged-in user's ID
         const userId = req.user.id;
 
-        // Get blood request ID from URL
-        const requestId = req.params.id;
+        // Get and validate blood request ID from URL
+        const requestId = Number(req.params.id);
+
+        if (!Number.isInteger(requestId) || requestId <= 0) {
+            return res.status(400).json({
+                message: "Invalid blood request ID"
+            });
+        }
 
         // Find the requester's profile
         const requesterResult = await pool.query(
@@ -291,13 +332,18 @@ const getAllBloodRequests = async (req, res) => {
 // ADMIN: UPDATE BLOOD REQUEST STATUS
 const updateBloodRequestStatus = async (req, res) => {
     try {
-        // Get blood request ID from URL
-        const requestId = req.params.id;
+        // 1. Validate blood request ID
+        const requestId = Number(req.params.id);
 
-        // Get new status from request body
-        const { status } = req.body;
+        if (!Number.isInteger(requestId) || requestId <= 0) {
+            return res.status(400).json({
+                message: "Invalid blood request ID"
+            });
+        }
 
-        // Check allowed statuses
+        // 2. Get new status
+        const { status } = req.body || {};
+
         const allowedStatuses = [
             "approved",
             "rejected",
@@ -310,21 +356,87 @@ const updateBloodRequestStatus = async (req, res) => {
             });
         }
 
-        // Update blood request status
+        // 3. Find current request status
+        const existingRequest = await pool.query(
+            `SELECT id, status
+             FROM blood_requests
+             WHERE id = $1`,
+            [requestId]
+        );
+
+        if (existingRequest.rows.length === 0) {
+            return res.status(404).json({
+                message: "Blood request not found"
+            });
+        }
+
+        const currentStatus = existingRequest.rows[0].status;
+
+        // 4. Define allowed status transitions
+        const allowedTransitions = {
+            pending: ["approved", "rejected"],
+            approved: ["fulfilled"],
+            rejected: [],
+            cancelled: [],
+            fulfilled: []
+        };
+
+        if (!allowedTransitions[currentStatus]?.includes(status)) {
+            return res.status(409).json({
+                message: `Cannot change blood request from ${currentStatus} to ${status}`
+            });
+        }
+
+        // 5. Update request only if its status has not changed
         const result = await pool.query(
             `UPDATE blood_requests
              SET status = $1,
                  updated_at = CURRENT_TIMESTAMP
              WHERE id = $2
+               AND status = $3
              RETURNING *`,
-            [status, requestId]
+            [status, requestId, currentStatus]
         );
 
-        // Check if request exists
         if (result.rows.length === 0) {
-            return res.status(404).json({
-                message: "Blood request not found"
+            return res.status(409).json({
+                message: "Blood request status changed. Please try again."
             });
+        }
+        // 6. Notify the requester about the status update
+        try {
+            const requesterResult = await pool.query(
+                `SELECT user_id
+             FROM requester_profiles
+              WHERE id = $1`,
+                [result.rows[0].requester_id]
+            );
+
+            if (requesterResult.rows.length > 0) {
+                const requesterUserId = requesterResult.rows[0].user_id;
+
+                const notificationContent =
+                    `Your blood request #${requestId} has been ${status}.`;
+
+                await pool.query(
+                    `INSERT INTO notifications (
+                user_id,
+                type,
+                content
+            )
+            VALUES ($1, $2, $3)`,
+                    [
+                        requesterUserId,
+                        "blood_request_update",
+                        notificationContent
+                    ]
+                );
+            }
+        } catch (notificationError) {
+            console.error(
+                "Blood request notification error:",
+                notificationError
+            );
         }
 
         return res.status(200).json({
@@ -346,6 +458,6 @@ module.exports = {
     getMyBloodRequests,
     cancelBloodRequest,
     getAllBloodRequests,
-    updateBloodRequestStatus 
+    updateBloodRequestStatus
 
 };

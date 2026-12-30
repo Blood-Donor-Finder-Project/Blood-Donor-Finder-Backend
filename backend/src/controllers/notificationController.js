@@ -59,8 +59,13 @@ const getUnreadCount = async (req, res) => {
 const markNotificationAsRead = async (req, res) => {
     try {
         const userId = req.user.id;
-        const notificationId = req.params.id;
+        const notificationId = Number(req.params.id);
 
+        if (!Number.isInteger(notificationId) || notificationId <= 0) {
+            return res.status(400).json({
+                message: "Invalid notification ID"
+            });
+        }
         const result = await pool.query(
             `UPDATE notifications
              SET is_read = true

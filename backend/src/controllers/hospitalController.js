@@ -1,5 +1,6 @@
 
 const pool = require("../config/database");
+const logAdminActivity = require("../utils/adminActivityLogger");
 
 // GET ALL ACTIVE HOSPITALS
 const getAllHospitals = async (req, res) => {
@@ -64,9 +65,13 @@ const getHospitalById = async (req, res) => {
         });
     }
 };
-// CREATE HOSPITAL
+
 const createHospital = async (req, res) => {
+    const client = await pool.connect();
+
     try {
+        const adminId = req.user.id;
+
         const {
             name,
             category,
@@ -113,8 +118,10 @@ const createHospital = async (req, res) => {
             });
         }
 
+        await client.query("BEGIN");
+
         // Insert hospital into database
-        const result = await pool.query(
+        const result = await client.query(
             `INSERT INTO hospitals
                 (name, category, province, district, address, phone, latitude, longitude)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -131,26 +138,46 @@ const createHospital = async (req, res) => {
             ]
         );
 
+        const hospital = result.rows[0];
+
+        // Record admin activity
+        await logAdminActivity(
+            client,
+            adminId,
+            "create_hospital",
+            "hospitals",
+            hospital.id,
+            `Admin created hospital: ${hospital.name}`
+        );
+
+        await client.query("COMMIT");
+
         return res.status(201).json({
             message: "Hospital created successfully",
-            hospital: result.rows[0]
+            hospital
         });
 
     } catch (error) {
+        await client.query("ROLLBACK");
+
         console.error("Create hospital error:", error);
 
         return res.status(500).json({
             message: "Internal server error"
         });
+
+    } finally {
+        client.release();
     }
 };
 
-// UPDATE HOSPITAL
 const updateHospital = async (req, res) => {
+    const client = await pool.connect();
+
     try {
         const hospitalId = Number(req.params.id);
+        const adminId = req.user.id;
 
-        // Validate hospital ID
         if (!Number.isInteger(hospitalId) || hospitalId <= 0) {
             return res.status(400).json({
                 message: "Invalid hospital ID"
@@ -168,7 +195,6 @@ const updateHospital = async (req, res) => {
             longitude
         } = req.body || {};
 
-        // Validate required fields
         if (
             typeof name !== "string" ||
             !name.trim() ||
@@ -184,7 +210,6 @@ const updateHospital = async (req, res) => {
             });
         }
 
-        // Validate optional text fields
         if (
             (district !== undefined && district !== null && typeof district !== "string") ||
             (phone !== undefined && phone !== null && typeof phone !== "string")
@@ -194,7 +219,6 @@ const updateHospital = async (req, res) => {
             });
         }
 
-        // Validate coordinates
         const lat = latitude === undefined || latitude === null || latitude === ""
             ? null
             : Number(latitude);
@@ -213,8 +237,9 @@ const updateHospital = async (req, res) => {
             });
         }
 
-        // Update hospital in database
-        const result = await pool.query(
+        await client.query("BEGIN");
+
+        const result = await client.query(
             `UPDATE hospitals
              SET name = $1,
                  category = $2,
@@ -240,40 +265,62 @@ const updateHospital = async (req, res) => {
             ]
         );
 
-        // Check hospital existence
         if (result.rows.length === 0) {
+            await client.query("ROLLBACK");
+
             return res.status(404).json({
                 message: "Hospital not found"
             });
         }
 
+        const hospital = result.rows[0];
+
+        await logAdminActivity(
+            client,
+            adminId,
+            "update_hospital",
+            "hospitals",
+            hospital.id,
+            `Admin updated hospital: ${hospital.name}`
+        );
+
+        await client.query("COMMIT");
+
         return res.status(200).json({
             message: "Hospital updated successfully",
-            hospital: result.rows[0]
+            hospital
         });
 
     } catch (error) {
+        await client.query("ROLLBACK");
+
         console.error("Update hospital error:", error);
 
         return res.status(500).json({
             message: "Internal server error"
         });
+
+    } finally {
+        client.release();
     }
 };
 
-// DEACTIVATE HOSPITAL
 const deactivateHospital = async (req, res) => {
+    const client = await pool.connect();
+
     try {
         const hospitalId = Number(req.params.id);
+        const adminId = req.user.id;
 
-        // Validate hospital ID
         if (!Number.isInteger(hospitalId) || hospitalId <= 0) {
             return res.status(400).json({
                 message: "Invalid hospital ID"
             });
         }
 
-        const result = await pool.query(
+        await client.query("BEGIN");
+
+        const result = await client.query(
             `UPDATE hospitals
              SET is_active = false,
                  updated_at = CURRENT_TIMESTAMP
@@ -284,29 +331,52 @@ const deactivateHospital = async (req, res) => {
         );
 
         if (result.rows.length === 0) {
+            await client.query("ROLLBACK");
+
             return res.status(404).json({
                 message: "Active hospital not found"
             });
         }
 
+        const hospital = result.rows[0];
+
+        await logAdminActivity(
+            client,
+            adminId,
+            "deactivate_hospital",
+            "hospitals",
+            hospital.id,
+            `Admin deactivated hospital: ${hospital.name}`
+        );
+
+        await client.query("COMMIT");
+
         return res.status(200).json({
             message: "Hospital deactivated successfully",
-            hospital: result.rows[0]
+            hospital
         });
 
     } catch (error) {
+        await client.query("ROLLBACK");
+
         console.error("Deactivate hospital error:", error);
 
         return res.status(500).json({
             message: "Internal server error"
         });
+
+    } finally {
+        client.release();
     }
 };
 
- // REACTIVATE HOSPITAL
+
 const reactivateHospital = async (req, res) => {
+    const client = await pool.connect();
+
     try {
         const hospitalId = Number(req.params.id);
+        const adminId = req.user.id;
 
         // Validate hospital ID
         if (!Number.isInteger(hospitalId) || hospitalId <= 0) {
@@ -315,7 +385,9 @@ const reactivateHospital = async (req, res) => {
             });
         }
 
-        const result = await pool.query(
+        await client.query("BEGIN");
+
+        const result = await client.query(
             `UPDATE hospitals
              SET is_active = true,
                  updated_at = CURRENT_TIMESTAMP
@@ -326,22 +398,43 @@ const reactivateHospital = async (req, res) => {
         );
 
         if (result.rows.length === 0) {
+            await client.query("ROLLBACK");
+
             return res.status(404).json({
                 message: "Inactive hospital not found"
             });
         }
 
+        const hospital = result.rows[0];
+
+        // Record admin activity
+        await logAdminActivity(
+            client,
+            adminId,
+            "reactivate_hospital",
+            "hospitals",
+            hospital.id,
+            `Admin reactivated hospital: ${hospital.name}`
+        );
+
+        await client.query("COMMIT");
+
         return res.status(200).json({
             message: "Hospital reactivated successfully",
-            hospital: result.rows[0]
+            hospital
         });
 
     } catch (error) {
+        await client.query("ROLLBACK");
+
         console.error("Reactivate hospital error:", error);
 
         return res.status(500).json({
             message: "Internal server error"
         });
+
+    } finally {
+        client.release();
     }
 };
 
@@ -400,5 +493,5 @@ module.exports = {
     updateHospital,
     deactivateHospital,
     reactivateHospital,
-    deleteHospital 
+    deleteHospital
 };

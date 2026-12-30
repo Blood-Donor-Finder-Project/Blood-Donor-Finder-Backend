@@ -1,5 +1,6 @@
 
 const pool = require("../config/database");
+const logAdminActivity = require("../utils/adminActivityLogger");
 
 // GET ALL USERS + SEARCH + FILTER
 const getAllUsers = async (req, res) => {
@@ -155,12 +156,14 @@ const getUserById = async (req, res) => {
         });
     }
 };
-
-
 // DEACTIVATE USER ACCOUNT
+
 const deactivateUser = async (req, res) => {
+    const client = await pool.connect();
+
     try {
         const userId = Number(req.params.id);
+        const adminId = req.user.id;
 
         if (!Number.isInteger(userId) || userId <= 0) {
             return res.status(400).json({
@@ -168,7 +171,9 @@ const deactivateUser = async (req, res) => {
             });
         }
 
-        const result = await pool.query(`
+        await client.query("BEGIN");
+
+        const result = await client.query(`
             UPDATE users
             SET
                 account_status = 'deactivated',
@@ -180,30 +185,50 @@ const deactivateUser = async (req, res) => {
         `, [userId]);
 
         if (result.rows.length === 0) {
+            await client.query("ROLLBACK");
+
             return res.status(404).json({
                 message: "Active donor or requester account not found"
             });
         }
 
+        const user = result.rows[0];
+
+        await logAdminActivity(
+            client,
+            adminId,
+            "deactivate_user",
+            "users",
+            user.id,
+            `Admin deactivated the account of ${user.full_name}`
+        );
+
+        await client.query("COMMIT");
+
         return res.status(200).json({
             message: "User account deactivated successfully",
-            user: result.rows[0]
+            user
         });
 
     } catch (error) {
+        await client.query("ROLLBACK");
+
         console.error("Deactivate user error:", error);
 
         return res.status(500).json({
             message: "Internal server error"
         });
+
+    } finally {
+        client.release();
     }
 };
-
-
-// REACTIVATE USER ACCOUNT
 const activateUser = async (req, res) => {
+    const client = await pool.connect();
+
     try {
         const userId = Number(req.params.id);
+        const adminId = req.user.id;
 
         if (!Number.isInteger(userId) || userId <= 0) {
             return res.status(400).json({
@@ -211,7 +236,9 @@ const activateUser = async (req, res) => {
             });
         }
 
-        const result = await pool.query(`
+        await client.query("BEGIN");
+
+        const result = await client.query(`
             UPDATE users
             SET
                 account_status = 'active',
@@ -223,25 +250,44 @@ const activateUser = async (req, res) => {
         `, [userId]);
 
         if (result.rows.length === 0) {
+            await client.query("ROLLBACK");
+
             return res.status(404).json({
                 message: "Deactivated donor or requester account not found"
             });
         }
 
+        const user = result.rows[0];
+
+        await logAdminActivity(
+            client,
+            adminId,
+            "activate_user",
+            "users",
+            user.id,
+            `Admin reactivated the account of ${user.full_name}`
+        );
+
+        await client.query("COMMIT");
+
         return res.status(200).json({
             message: "User account reactivated successfully",
-            user: result.rows[0]
+            user
         });
 
     } catch (error) {
+        await client.query("ROLLBACK");
+
         console.error("Activate user error:", error);
 
         return res.status(500).json({
             message: "Internal server error"
         });
+
+    } finally {
+        client.release();
     }
 };
-
 
 module.exports = {
     getAllUsers,

@@ -256,7 +256,7 @@ const updateMyProfile = async (req, res) => {
                 !/^\d{4}-\d{2}-\d{2}$/.test(last_donation_date) ||
                 !Number.isFinite(Date.parse(last_donation_date)) ||
                 new Date(last_donation_date).toISOString().slice(0, 10)
-                    !== last_donation_date
+                !== last_donation_date
             ) {
                 return res.status(400).json({
                     message: "Invalid last donation date. Use YYYY-MM-DD."
@@ -277,6 +277,19 @@ const updateMyProfile = async (req, res) => {
         if (!["donor", "requester"].includes(userRole)) {
             return res.status(403).json({
                 message: "This account cannot update a user profile"
+            });
+        }
+        // Prevent requesters from updating donor-only fields
+        if (
+            userRole === "requester" &&
+            (
+                availability !== undefined ||
+                is_searchable !== undefined ||
+                last_donation_date !== undefined
+            )
+        ) {
+            return res.status(400).json({
+                message: "Requesters cannot update donor-specific fields"
             });
         }
 

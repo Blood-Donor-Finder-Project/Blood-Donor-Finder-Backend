@@ -157,7 +157,6 @@ const sendMessage = async (req, res) => {
         });
     }
 };
-
 // MARK RECEIVED MESSAGES AS READ
 const markMessagesAsRead = async (req, res) => {
     try {
@@ -198,20 +197,6 @@ const markMessagesAsRead = async (req, res) => {
              RETURNING *`,
             [contactRequestId, userId]
         );
-        // Create notification for the receiver
-        try {
-            await pool.query(
-                `INSERT INTO notifications (user_id, type, content)
-                VALUES ($1, $2, $3)`,
-                [
-                    receiverId,
-                    "new_message",
-                    "You received a new message."
-                ]
-            );
-        } catch (notificationError) {
-            console.error("New message notification error:", notificationError);
-        }
 
         return res.status(200).json({
             message: "Messages marked as read successfully",
@@ -221,6 +206,7 @@ const markMessagesAsRead = async (req, res) => {
 
     } catch (error) {
         console.error("Mark messages as read error:", error);
+
         return res.status(500).json({
             message: "Internal server error"
         });
