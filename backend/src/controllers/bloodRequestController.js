@@ -215,6 +215,50 @@ const getMyBloodRequests = async (req, res) => {
         });
     }
 };
+// PUBLIC: GET ACTIVE BLOOD REQUESTS
+const getPublicBloodRequests = async (req, res) => {
+    try {
+        const result = await pool.query(
+            `SELECT
+                br.id,
+                br.blood_group,
+                br.quantity,
+                br.urgency,
+                br.status,
+                br.description,
+                br.created_at,
+                h.name AS hospital_name,
+                h.province AS hospital_province,
+                h.district AS hospital_district,
+                h.address AS hospital_address
+             FROM blood_requests br
+             INNER JOIN hospitals h
+                ON br.hospital_id = h.id
+             WHERE br.status IN ('pending', 'approved')
+               AND h.is_active = true
+             ORDER BY
+                CASE br.urgency
+                    WHEN 'emergency' THEN 1
+                    WHEN 'urgent' THEN 2
+                    ELSE 3
+                END,
+                br.created_at DESC`
+        );
+
+        return res.status(200).json({
+            message: "Public blood requests retrieved successfully",
+            count: result.rows.length,
+            requests: result.rows
+        });
+
+    } catch (error) {
+        console.error("Get public blood requests error:", error);
+
+        return res.status(500).json({
+            message: "Internal server error"
+        });
+    }
+};
 
 // CANCEL MY BLOOD REQUEST
 const cancelBloodRequest = async (req, res) => {
@@ -456,8 +500,8 @@ const updateBloodRequestStatus = async (req, res) => {
 module.exports = {
     createBloodRequest,
     getMyBloodRequests,
+    getPublicBloodRequests,
     cancelBloodRequest,
     getAllBloodRequests,
     updateBloodRequestStatus
-
 };

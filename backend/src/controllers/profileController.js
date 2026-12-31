@@ -59,11 +59,13 @@ const getMyProfile = async (req, res) => {
                 dp.is_searchable,
                 dp.last_donation_date,
 
-                rp.blood_group AS requester_blood_group,
-                rp.phone AS requester_phone,
-                rp.province AS requester_province,
-                rp.district AS requester_district
-
+               rp.blood_group AS requester_blood_group,
+               rp.phone AS requester_phone,
+               rp.province AS requester_province,
+               rp.district AS requester_district,
+               rp.address AS requester_address,
+               rp.date_of_birth AS requester_date_of_birth,
+               rp.gender AS requester_gender
             FROM users u
 
             LEFT JOIN donor_profiles dp
@@ -96,16 +98,17 @@ const getMyProfile = async (req, res) => {
                 is_searchable: user.is_searchable,
                 last_donation_date: user.last_donation_date
             };
-
         } else if (user.role === "requester") {
             profile = {
                 blood_group: user.requester_blood_group,
                 phone: user.requester_phone,
                 province: user.requester_province,
-                district: user.requester_district
+                district: user.requester_district,
+                address: user.requester_address,
+                date_of_birth: user.requester_date_of_birth,
+                gender: user.requester_gender
             };
         }
-
         return res.status(200).json({
             message: "Profile retrieved successfully",
             user: {
@@ -145,7 +148,10 @@ const updateMyProfile = async (req, res) => {
             blood_group,
             availability,
             is_searchable,
-            last_donation_date
+            last_donation_date,
+            address,
+            date_of_birth,
+            gender
         } = req.body || {};
 
         const userId = req.user.id;
@@ -202,6 +208,89 @@ const updateMyProfile = async (req, res) => {
         ) {
             return res.status(400).json({
                 message: "Invalid district"
+            });
+        }
+        if (address !== undefined) {
+            profileValues.push(address?.trim() || null);
+            profileFields.push(`address = $${profileValues.length}`);
+        }
+        if (address !== undefined) {
+            profileValues.push(address?.trim() || null);
+            profileFields.push(`address = $${profileValues.length}`);
+        }
+
+        if (date_of_birth !== undefined) {
+            profileValues.push(date_of_birth || null);
+            profileFields.push(`date_of_birth = $${profileValues.length}`);
+        }
+
+        if (gender !== undefined) {
+            profileValues.push(gender?.trim() || null);
+            profileFields.push(`gender = $${profileValues.length}`);
+        }
+
+        if (date_of_birth !== undefined) {
+            profileValues.push(date_of_birth || null);
+            profileFields.push(`date_of_birth = $${profileValues.length}`);
+        }
+
+        if (gender !== undefined) {
+            profileValues.push(gender?.trim() || null);
+            profileFields.push(`gender = $${profileValues.length}`);
+        }
+        // Validate street address
+        if (
+            address !== undefined &&
+            address !== null &&
+            (
+                typeof address !== "string" ||
+                address.trim().length > 255
+            )
+        ) {
+            return res.status(400).json({
+                message: "Invalid street address"
+            });
+        }
+
+        // Validate date of birth
+        if (date_of_birth !== undefined && date_of_birth !== null && date_of_birth !== "") {
+            if (
+                typeof date_of_birth !== "string" ||
+                !/^\d{4}-\d{2}-\d{2}$/.test(date_of_birth) ||
+                !Number.isFinite(Date.parse(date_of_birth)) ||
+                new Date(date_of_birth).toISOString().slice(0, 10) !== date_of_birth
+            ) {
+                return res.status(400).json({
+                    message: "Invalid date of birth. Use YYYY-MM-DD."
+                });
+            }
+
+            if (date_of_birth > new Date().toISOString().slice(0, 10)) {
+                return res.status(400).json({
+                    message: "Date of birth cannot be in the future"
+                });
+            }
+        }
+
+        // Validate gender
+        const validGenders = [
+            "Female",
+            "Male",
+            "Other",
+            "Prefer not to say"
+        ];
+
+        if (
+            gender !== undefined &&
+            gender !== null &&
+            gender !== "" &&
+            (
+                typeof gender !== "string" ||
+                !validGenders.includes(gender.trim())
+            )
+        ) {
+            return res.status(400).json({
+                message: "Invalid gender"
             });
         }
 
