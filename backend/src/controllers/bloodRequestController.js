@@ -5,36 +5,30 @@ const pool = require("../config/database");
 const createBloodRequest = async (req, res) => {
     try {
         const {
-            hospital_id,
+            hospital_name,
             blood_group,
             quantity,
             urgency,
-            description
+            description,
+            patient_name,
+            patient_relationship,
+            contact_person,
+            contact_phone,
+            needed_by
         } = req.body || {};
 
         // Get logged-in user's ID
         const userId = req.user.id;
-
-        // Validate required fields
         if (
-            hospital_id === undefined ||
-            hospital_id === null ||
+            typeof hospital_name !== "string" ||
+            !hospital_name.trim() ||
             blood_group === undefined ||
             blood_group === null ||
             quantity === undefined ||
             quantity === null
         ) {
             return res.status(400).json({
-                message: "Hospital, blood group, and quantity are required"
-            });
-        }
-
-        // Validate hospital ID
-        const hospitalId = Number(hospital_id);
-
-        if (!Number.isInteger(hospitalId) || hospitalId <= 0) {
-            return res.status(400).json({
-                message: "Invalid hospital ID"
+                message: "Hospital name, blood group, and quantity are required"
             });
         }
 
@@ -92,6 +86,34 @@ const createBloodRequest = async (req, res) => {
                 message: "Description must be a string"
             });
         }
+        // Validate additional patient and contact fields
+        const optionalTextFields = {
+            patient_name,
+            patient_relationship,
+            contact_person,
+            contact_phone
+        };
+
+        for (const [field, value] of Object.entries(optionalTextFields)) {
+            if (value !== undefined && value !== null && typeof value !== "string") {
+                return res.status(400).json({
+                    message: `${field} must be a string`
+                });
+            }
+        }
+
+        // Validate needed_by
+        let neededByDate = null;
+
+        if (needed_by !== undefined && needed_by !== null && needed_by !== "") {
+            if (typeof needed_by !== "string" || isNaN(Date.parse(needed_by))) {
+                return res.status(400).json({
+                    message: "Invalid needed_by date"
+                });
+            }
+
+            neededByDate = new Date(needed_by).toISOString();
+        }
         // Find requester profile
         const requesterResult = await pool.query(
             `SELECT id
@@ -108,38 +130,52 @@ const createBloodRequest = async (req, res) => {
 
         const requesterId = requesterResult.rows[0].id;
         // Check hospital
+        // Find registered active hospital by name
         const hospitalResult = await pool.query(
             `SELECT id
-             FROM hospitals
-             WHERE id = $1 AND is_active = true`,
-            [hospitalId]
+     FROM hospitals
+     WHERE LOWER(TRIM(name)) = LOWER(TRIM($1))
+       AND is_active = true`,
+            [hospital_name.trim()]
         );
 
         if (hospitalResult.rows.length === 0) {
-            return res.status(404).json({
-                message: "Hospital not found or inactive"
+            return res.status(400).json({
+                message: "Hospital not found in BloodLink. Please check the hospital name."
             });
         }
 
+        const hospitalId = hospitalResult.rows[0].id;
+        // Save blood request
         // Save blood request
         const result = await pool.query(
             `INSERT INTO blood_requests (
-                requester_id,
-                hospital_id,
-                blood_group,
-                quantity,
-                urgency,
-                description
-            )
-            VALUES ($1, $2, $3, $4, $5, $6)
-            RETURNING *`,
+        requester_id,
+        hospital_id,
+        blood_group,
+        quantity,
+        urgency,
+        description,
+        patient_name,
+        patient_relationship,
+        contact_person,
+        contact_phone,
+        needed_by
+    )
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+    RETURNING *`,
             [
                 requesterId,
                 hospitalId,
                 blood_group.trim().toUpperCase(),
                 quantity,
                 requestUrgency,
-                description?.trim() || null
+                description?.trim() || null,
+                patient_name?.trim() || null,
+                patient_relationship?.trim() || null,
+                contact_person?.trim() || null,
+                contact_phone?.trim() || null,
+                neededByDate
             ]
         );
 
@@ -189,6 +225,11 @@ const getMyBloodRequests = async (req, res) => {
                 br.status,
                 br.description,
                 br.created_at,
+                br.patient_name,
+                br.patient_relationship,
+                br.contact_person,
+                br.contact_phone,
+                br.needed_by,
                 h.name AS hospital_name,
                 h.province AS hospital_province,
                 h.district AS hospital_district,
@@ -220,29 +261,42 @@ const getPublicBloodRequests = async (req, res) => {
     try {
         const result = await pool.query(
             `SELECT
-                br.id,
-                br.blood_group,
-                br.quantity,
-                br.urgency,
-                br.status,
-                br.description,
-                br.created_at,
-                h.name AS hospital_name,
-                h.province AS hospital_province,
-                h.district AS hospital_district,
-                h.address AS hospital_address
-             FROM blood_requests br
-             INNER JOIN hospitals h
-                ON br.hospital_id = h.id
-             WHERE br.status IN ('pending', 'approved')
-               AND h.is_active = true
-             ORDER BY
-                CASE br.urgency
-                    WHEN 'emergency' THEN 1
-                    WHEN 'urgent' THEN 2
-                    ELSE 3
-                END,
-                br.created_at DESC`
+        br.id,
+        br.blood_group,
+        br.quantity,
+        br.urgency,
+        br.status,
+        br.description,
+        br.created_at,
+
+        u.full_name AS requester_name,
+
+        h.name AS hospital_name,
+        h.province AS hospital_province,
+        h.district AS hospital_district,
+        h.address AS hospital_address
+
+        FROM blood_requests br
+
+        LEFT JOIN requester_profiles rp
+        ON br.requester_id = rp.id
+
+        LEFT JOIN users u
+        ON rp.user_id = u.id
+
+        INNER JOIN hospitals h
+        ON br.hospital_id = h.id
+
+        WHERE br.status IN ('pending', 'approved')
+        AND h.is_active = true
+
+        ORDER BY
+        CASE br.urgency
+            WHEN 'emergency' THEN 1
+            WHEN 'urgent' THEN 2
+            ELSE 3
+        END,
+        br.created_at DESC`
         );
 
         return res.status(200).json({
