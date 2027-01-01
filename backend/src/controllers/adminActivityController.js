@@ -66,13 +66,35 @@ const getRecentActivity = async (req, res) => {
             ORDER BY cr.created_at DESC
             LIMIT 10
         `);
+        // 4. Get recent admin activities
+        const adminActivities = await pool.query(`
+        SELECT
+        'admin_action' AS activity_type,
+         aal.id AS activity_id,
+         aal.description AS description,
+        CONCAT(
+            'Admin: ',
+            admin.full_name,
+            ' - Action: ',
+            aal.action_type
+        )
+            AS details,
+         aal.created_at AS activity_date
+         FROM admin_activity_logs aal
+         JOIN users admin
+         ON aal.admin_id = admin.id
+         ORDER BY aal.created_at DESC
+         LIMIT 10
+        `);
 
-        // 4. Combine all activities
+        // 5. Combine all activities
         const activities = [
             ...registrations.rows,
             ...bloodRequests.rows,
-            ...contactRequests.rows
+            ...contactRequests.rows,
+            ...adminActivities.rows
         ];
+
 
         // 5. Sort activities by newest first
         activities.sort((a, b) => {

@@ -3,7 +3,11 @@ const express = require("express");
 const router = express.Router();
 
 const bloodRequestController = require("../controllers/bloodRequestController");
-
+// PUBLIC: View active blood requests
+router.get(
+    "/public",
+    bloodRequestController.getPublicBloodRequests
+);
 const {
     verifyToken,
     authorizeRole

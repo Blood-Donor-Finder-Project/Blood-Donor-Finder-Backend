@@ -11,6 +11,7 @@ const hospitalRoutes = require("./routes/hospitalRoutes");
 const adminDashboardRoutes = require("./routes/adminDashboardRoutes");
 const adminActivityRoutes = require("./routes/adminActivityRoutes");
 const adminUserRoutes = require("./routes/adminUserRoutes");
+const donationRoutes = require("./routes/donationRoutes");
 const app = express();
 app.use("/uploads", express.static(path.join(__dirname, "../uploads")));
 app.use(express.json());
@@ -24,6 +25,7 @@ app.use("/api/hospitals", hospitalRoutes);
 app.use("/api/admin/dashboard", adminDashboardRoutes);
 app.use("/api/admin/dashboard", adminActivityRoutes);
 app.use("/api/admin/users", adminUserRoutes);
+app.use("/api/donations", donationRoutes);
 
 
 app.get("/", (req, res) => {
