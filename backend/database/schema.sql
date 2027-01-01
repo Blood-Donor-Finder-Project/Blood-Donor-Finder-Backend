@@ -303,6 +303,8 @@ CREATE TABLE public.requester_profiles (
     address character varying(255),
     date_of_birth date,
     gender character varying(30),
+    commune character varying(100),
+    location character varying(255),
     CONSTRAINT requester_profiles_blood_group_check CHECK (((blood_group IS NULL) OR ((blood_group)::text = ANY ((ARRAY['A+'::character varying, 'A-'::character varying, 'B+'::character varying, 'B-'::character varying, 'AB+'::character varying, 'AB-'::character varying, 'O+'::character varying, 'O-'::character varying])::text[]))))
 );
 

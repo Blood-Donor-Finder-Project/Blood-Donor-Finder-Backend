@@ -65,7 +65,9 @@ const getMyProfile = async (req, res) => {
                rp.district AS requester_district,
                rp.address AS requester_address,
                rp.date_of_birth AS requester_date_of_birth,
-               rp.gender AS requester_gender
+               rp.gender AS requester_gender,
+               rp.commune AS requester_commune,
+               rp.location AS requester_location
             FROM users u
 
             LEFT JOIN donor_profiles dp
@@ -106,7 +108,9 @@ const getMyProfile = async (req, res) => {
                 district: user.requester_district,
                 address: user.requester_address,
                 date_of_birth: user.requester_date_of_birth,
-                gender: user.requester_gender
+                gender: user.requester_gender,
+                commune: user.requester_commune,
+                location: user.requester_location
             };
         }
         return res.status(200).json({
@@ -151,8 +155,10 @@ const updateMyProfile = async (req, res) => {
             last_donation_date,
             address,
             date_of_birth,
-            gender
-        } = req.body || {};
+            gender,
+            commune,
+            location
+        } = req.body;
 
         const userId = req.user.id;
         const userRole = req.user.role;
@@ -210,34 +216,6 @@ const updateMyProfile = async (req, res) => {
                 message: "Invalid district"
             });
         }
-        if (address !== undefined) {
-            profileValues.push(address?.trim() || null);
-            profileFields.push(`address = $${profileValues.length}`);
-        }
-        if (address !== undefined) {
-            profileValues.push(address?.trim() || null);
-            profileFields.push(`address = $${profileValues.length}`);
-        }
-
-        if (date_of_birth !== undefined) {
-            profileValues.push(date_of_birth || null);
-            profileFields.push(`date_of_birth = $${profileValues.length}`);
-        }
-
-        if (gender !== undefined) {
-            profileValues.push(gender?.trim() || null);
-            profileFields.push(`gender = $${profileValues.length}`);
-        }
-
-        if (date_of_birth !== undefined) {
-            profileValues.push(date_of_birth || null);
-            profileFields.push(`date_of_birth = $${profileValues.length}`);
-        }
-
-        if (gender !== undefined) {
-            profileValues.push(gender?.trim() || null);
-            profileFields.push(`gender = $${profileValues.length}`);
-        }
         // Validate street address
         if (
             address !== undefined &&
@@ -291,6 +269,31 @@ const updateMyProfile = async (req, res) => {
         ) {
             return res.status(400).json({
                 message: "Invalid gender"
+            });
+        }
+        // Validate commune
+        if (
+            commune !== undefined &&
+            commune !== null &&
+            (typeof commune !== "string" ||
+                !commune.trim() ||
+                commune.trim().length > 100)
+        ) {
+            return res.status(400).json({
+                message: "Commune is required and must not exceed 100 characters"
+            });
+        }
+
+        // Validate location
+        if (
+            location !== undefined &&
+            location !== null &&
+            (typeof location !== "string" ||
+                !location.trim() ||
+                location.trim().length > 255)
+        ) {
+            return res.status(400).json({
+                message: "Location is required and must not exceed 255 characters"
             });
         }
 
@@ -492,6 +495,30 @@ const updateMyProfile = async (req, res) => {
             if (district !== undefined) {
                 profileValues.push(district?.trim() || null);
                 profileFields.push(`district = $${profileValues.length}`);
+            }
+            if (address !== undefined) {
+                profileValues.push(address?.trim() || null);
+                profileFields.push(`address = $${profileValues.length}`);
+            }
+
+            if (date_of_birth !== undefined) {
+                profileValues.push(date_of_birth || null);
+                profileFields.push(`date_of_birth = $${profileValues.length}`);
+            }
+            if (gender !== undefined) {
+                profileValues.push(gender?.trim() || null);
+                profileFields.push(`gender = $${profileValues.length}`);
+            }
+            // Update commune
+            if (commune !== undefined) {
+                profileValues.push(commune === null ? null : commune.trim());
+                profileFields.push(`commune = $${profileValues.length}`);
+            }
+
+            // Update location
+            if (location !== undefined) {
+                profileValues.push(location === null ? null : location.trim());
+                profileFields.push(`location = $${profileValues.length}`);
             }
 
             if (profileFields.length > 0) {

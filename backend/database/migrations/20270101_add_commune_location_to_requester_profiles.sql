@@ -1,0 +1,5 @@
+﻿ALTER TABLE requester_profiles
+ADD COLUMN IF NOT EXISTS commune VARCHAR(100) NULL;
+
+ALTER TABLE requester_profiles
+ADD COLUMN IF NOT EXISTS location VARCHAR(255) NULL;

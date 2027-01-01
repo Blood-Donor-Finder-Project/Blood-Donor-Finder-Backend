@@ -17,10 +17,15 @@ const register = async (req, res) => {
             phone,
             province,
             district,
-            blood_group
+            blood_group,
+            address,
+            date_of_birth,
+            gender,
+            commune,
+            location
         } = req.body || {};
 
-        // Validate data types
+        // Validate basic data types
         if (
             typeof full_name !== "string" ||
             typeof email !== "string" ||
@@ -50,7 +55,7 @@ const register = async (req, res) => {
                 ? blood_group.trim().toUpperCase()
                 : "";
 
-        // Check required information
+        // Validate common required information
         if (
             !normalizedName ||
             !normalizedEmail ||
@@ -87,12 +92,12 @@ const register = async (req, res) => {
             });
         }
 
-        // Valid blood groups
         const validBloodGroups = [
             "A+", "A-", "B+", "B-",
             "AB+", "AB-", "O+", "O-"
         ];
 
+        // Keep existing donor validation
         if (
             normalizedRole === "donor" &&
             !validBloodGroups.includes(normalizedBloodGroup)
@@ -100,6 +105,116 @@ const register = async (req, res) => {
             return res.status(400).json({
                 message: "Please provide a valid blood group"
             });
+        }
+
+        // Requester-specific validation
+        let normalizedAddress;
+        let normalizedDateOfBirth;
+        let normalizedGender;
+        let normalizedCommune;
+        let normalizedLocation;
+
+        if (normalizedRole === "requester") {
+            // Blood group
+            if (!validBloodGroups.includes(normalizedBloodGroup)) {
+                return res.status(400).json({
+                    message: "Please provide a valid blood group"
+                });
+            }
+
+            // Address
+            if (typeof address !== "string" || !address.trim()) {
+                return res.status(400).json({
+                    message: "Address is required"
+                });
+            }
+
+            normalizedAddress = address.trim();
+
+            if (normalizedAddress.length > 255) {
+                return res.status(400).json({
+                    message: "Address must not exceed 255 characters"
+                });
+            }
+
+            // Location
+            if (typeof location !== "string" || !location.trim()) {
+                return res.status(400).json({
+                    message: "Location is required"
+                });
+            }
+
+            normalizedLocation = location.trim();
+
+            if (normalizedLocation.length > 255) {
+                return res.status(400).json({
+                    message: "Location must not exceed 255 characters"
+                });
+            }
+
+            // Commune
+            if (typeof commune !== "string" || !commune.trim()) {
+                return res.status(400).json({
+                    message: "Commune is required"
+                });
+            }
+
+            normalizedCommune = commune.trim();
+
+            if (normalizedCommune.length > 100) {
+                return res.status(400).json({
+                    message: "Commune must not exceed 100 characters"
+                });
+            }
+
+            // Date of birth: require a real YYYY-MM-DD date
+            if (
+                typeof date_of_birth !== "string" ||
+                !/^\d{4}-\d{2}-\d{2}$/.test(date_of_birth)
+            ) {
+                return res.status(400).json({
+                    message: "Date of birth is required in YYYY-MM-DD format"
+                });
+            }
+
+            const parsedDate = new Date(`${date_of_birth}T00:00:00.000Z`);
+
+            if (
+                Number.isNaN(parsedDate.getTime()) ||
+                parsedDate.toISOString().slice(0, 10) !== date_of_birth
+            ) {
+                return res.status(400).json({
+                    message: "Please provide a real date of birth"
+                });
+            }
+
+            const today = new Date().toISOString().slice(0, 10);
+
+            if (date_of_birth > today) {
+                return res.status(400).json({
+                    message: "Date of birth cannot be in the future"
+                });
+            }
+
+            normalizedDateOfBirth = date_of_birth;
+
+            // Gender
+            const validGenders = [
+                "Female",
+                "Male",
+                "Prefer not to say"
+            ];
+
+            if (
+                typeof gender !== "string" ||
+                !validGenders.includes(gender.trim())
+            ) {
+                return res.status(400).json({
+                    message: "Gender must be Female, Male, or Prefer not to say"
+                });
+            }
+
+            normalizedGender = gender.trim();
         }
 
         // Hash password
@@ -119,6 +234,9 @@ const register = async (req, res) => {
         );
 
         if (existingUser.rows.length > 0) {
+            await client.query("ROLLBACK");
+            transactionStarted = false;
+
             return res.status(409).json({
                 message: "Email is already registered"
             });
@@ -158,13 +276,30 @@ const register = async (req, res) => {
         } else {
             await client.query(
                 `INSERT INTO requester_profiles
-                    (user_id, phone, province, district)
-                 VALUES ($1, $2, $3, $4)`,
+                    (
+                        user_id,
+                        phone,
+                        province,
+                        district,
+                        blood_group,
+                        address,
+                        date_of_birth,
+                        gender,
+                        commune,
+                        location
+                    )
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
                 [
                     user.id,
                     normalizedPhone,
                     normalizedProvince,
-                    normalizedDistrict
+                    normalizedDistrict,
+                    normalizedBloodGroup,
+                    normalizedAddress,
+                    normalizedDateOfBirth,
+                    normalizedGender,
+                    normalizedCommune,
+                    normalizedLocation
                 ]
             );
         }
@@ -181,6 +316,7 @@ const register = async (req, res) => {
     } catch (error) {
         if (client && transactionStarted) {
             await client.query("ROLLBACK");
+            transactionStarted = false;
         }
 
         console.error("Registration error:", error);
