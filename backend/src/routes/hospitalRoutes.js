@@ -4,15 +4,14 @@ const router = express.Router();
 
 const {
     getAllHospitals,
+    getHospitalProvinces,
     getHospitalById,
     createHospital,
     updateHospital,
     deactivateHospital,
     reactivateHospital,
     deleteHospital
-
 } = require("../controllers/hospitalController");
-
 const {
     verifyToken,
     authorizeRole
@@ -23,6 +22,12 @@ router.get(
     "/",
     verifyToken,
     getAllHospitals
+);
+// GET ALL PROVINCES WITH ACTIVE HOSPITALS
+router.get(
+    "/provinces",
+    verifyToken,
+    getHospitalProvinces
 );
 
 // GET HOSPITAL BY ID

@@ -5,15 +5,33 @@ const logAdminActivity = require("../utils/adminActivityLogger");
 // GET ALL ACTIVE HOSPITALS
 const getAllHospitals = async (req, res) => {
     try {
+        // Get province from query parameter
+        const { province } = req.query;
+
+        // Validate province
+        if (province !== undefined &&
+            (typeof province !== "string" || !province.trim())) {
+            return res.status(400).json({
+                message: "Invalid province"
+            });
+        }
+
         const result = await pool.query(
             `SELECT *
              FROM hospitals
              WHERE is_active = true
-             ORDER BY name ASC`
+             AND (
+                 $1::text IS NULL
+                 OR LOWER(TRIM(province)) = LOWER(TRIM($1))
+             )
+             ORDER BY name ASC`,
+            [province ? province.trim() : null]
         );
 
         return res.status(200).json({
             message: "Hospitals retrieved successfully",
+            province: province ? province.trim() : "All provinces",
+            count: result.rows.length,
             hospitals: result.rows
         });
 
@@ -25,6 +43,32 @@ const getAllHospitals = async (req, res) => {
         });
     }
 };
+
+const getHospitalProvinces = async (req, res) => {
+    try {
+        const result = await pool.query(
+            `SELECT DISTINCT province
+             FROM hospitals
+             WHERE is_active = true
+             ORDER BY province ASC`
+        );
+
+        return res.status(200).json({
+            message: "Hospital provinces retrieved successfully",
+            count: result.rows.length,
+            provinces: result.rows.map(row => row.province)
+        });
+
+    } catch (error) {
+        console.error("Get hospital provinces error:", error);
+
+        return res.status(500).json({
+            message: "Internal server error"
+        });
+    }
+};
+
+
 // GET HOSPITAL BY ID
 const getHospitalById = async (req, res) => {
     try {
@@ -65,11 +109,13 @@ const getHospitalById = async (req, res) => {
         });
     }
 };
-
+// CREATE HOSPITAL (ADMIN ONLY)
 const createHospital = async (req, res) => {
-    const client = await pool.connect();
+    let client;
 
     try {
+        client = await pool.connect();
+
         const adminId = req.user.id;
 
         const {
@@ -83,7 +129,7 @@ const createHospital = async (req, res) => {
             longitude
         } = req.body || {};
 
-        // Validate required fields
+        // 1. Validate required fields
         if (
             typeof name !== "string" ||
             !name.trim() ||
@@ -99,31 +145,55 @@ const createHospital = async (req, res) => {
             });
         }
 
-        // Validate coordinates
-        const lat = latitude === undefined || latitude === null || latitude === ""
-            ? null
-            : Number(latitude);
+        // 2. Validate optional text fields
+        if (
+            (district !== undefined && district !== null && typeof district !== "string") ||
+            (phone !== undefined && phone !== null && typeof phone !== "string")
+        ) {
+            return res.status(400).json({
+                message: "District and phone must be text"
+            });
+        }
 
-        const lng = longitude === undefined || longitude === null || longitude === ""
-            ? null
-            : Number(longitude);
+        // 3. Validate latitude and longitude
+        const lat =
+            latitude === undefined || latitude === null || latitude === ""
+                ? null
+                : Number(latitude);
+
+        const lng =
+            longitude === undefined || longitude === null || longitude === ""
+                ? null
+                : Number(longitude);
 
         if (
             (lat === null) !== (lng === null) ||
-            (lat !== null && (!Number.isFinite(lat) || lat < -90 || lat > 90)) ||
-            (lng !== null && (!Number.isFinite(lng) || lng < -180 || lng > 180))
+            (lat !== null &&
+                (!Number.isFinite(lat) || lat < -90 || lat > 90)) ||
+            (lng !== null &&
+                (!Number.isFinite(lng) || lng < -180 || lng > 180))
         ) {
             return res.status(400).json({
                 message: "Valid latitude and longitude must be provided together"
             });
         }
 
+        // 4. Start database transaction
         await client.query("BEGIN");
 
-        // Insert hospital into database
+        // 5. Insert hospital
         const result = await client.query(
             `INSERT INTO hospitals
-                (name, category, province, district, address, phone, latitude, longitude)
+                (
+                    name,
+                    category,
+                    province,
+                    district,
+                    address,
+                    phone,
+                    latitude,
+                    longitude
+                )
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
              RETURNING *`,
             [
@@ -140,7 +210,7 @@ const createHospital = async (req, res) => {
 
         const hospital = result.rows[0];
 
-        // Record admin activity
+        // 6. Record admin activity
         await logAdminActivity(
             client,
             adminId,
@@ -150,6 +220,7 @@ const createHospital = async (req, res) => {
             `Admin created hospital: ${hospital.name}`
         );
 
+        // 7. Commit transaction
         await client.query("COMMIT");
 
         return res.status(201).json({
@@ -158,7 +229,9 @@ const createHospital = async (req, res) => {
         });
 
     } catch (error) {
-        await client.query("ROLLBACK");
+        if (client) {
+            await client.query("ROLLBACK").catch(() => { });
+        }
 
         console.error("Create hospital error:", error);
 
@@ -167,7 +240,9 @@ const createHospital = async (req, res) => {
         });
 
     } finally {
-        client.release();
+        if (client) {
+            client.release();
+        }
     }
 };
 
@@ -483,11 +558,9 @@ const deleteHospital = async (req, res) => {
         });
     }
 };
-
-
-
 module.exports = {
     getAllHospitals,
+    getHospitalProvinces,
     getHospitalById,
     createHospital,
     updateHospital,

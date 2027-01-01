@@ -5,7 +5,7 @@ const pool = require("../config/database");
 const createBloodRequest = async (req, res) => {
     try {
         const {
-            hospital_name,
+            hospital_id,
             blood_group,
             quantity,
             urgency,
@@ -20,18 +20,18 @@ const createBloodRequest = async (req, res) => {
         // Get logged-in user's ID
         const userId = req.user.id;
         if (
-            typeof hospital_name !== "string" ||
-            !hospital_name.trim() ||
+            hospital_id === undefined ||
+            hospital_id === null ||
+            hospital_id === "" ||
             blood_group === undefined ||
             blood_group === null ||
             quantity === undefined ||
             quantity === null
         ) {
             return res.status(400).json({
-                message: "Hospital name, blood group, and quantity are required"
+                message: "Hospital ID, blood group, and quantity are required"
             });
         }
-
         // Validate blood group
         const validBloodGroups = [
             "A+", "A-", "B+", "B-",
@@ -131,22 +131,31 @@ const createBloodRequest = async (req, res) => {
         const requesterId = requesterResult.rows[0].id;
         // Check hospital
         // Find registered active hospital by name
+
+        // Validate hospital ID
+        const hospitalId = Number(hospital_id);
+
+        if (!Number.isInteger(hospitalId) || hospitalId <= 0) {
+            return res.status(400).json({
+                message: "Invalid hospital ID"
+            });
+        }
+
+        // Check whether the selected hospital exists and is active
         const hospitalResult = await pool.query(
             `SELECT id
      FROM hospitals
-     WHERE LOWER(TRIM(name)) = LOWER(TRIM($1))
+     WHERE id = $1
        AND is_active = true`,
-            [hospital_name.trim()]
+            [hospitalId]
         );
 
         if (hospitalResult.rows.length === 0) {
             return res.status(400).json({
-                message: "Hospital not found in BloodLink. Please check the hospital name."
+                message: "Hospital not found or inactive"
             });
         }
 
-        const hospitalId = hospitalResult.rows[0].id;
-        // Save blood request
         // Save blood request
         const result = await pool.query(
             `INSERT INTO blood_requests (
