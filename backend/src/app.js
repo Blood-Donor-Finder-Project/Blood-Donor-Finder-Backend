@@ -1,5 +1,6 @@
 const express = require("express");
 const path = require("path");
+const cors = require("cors");
 const pool = require("./config/database");
 const authRoutes = require("./routes/authRoutes");
 const donorRoutes = require("./routes/donorRoutes");
@@ -13,6 +14,14 @@ const adminActivityRoutes = require("./routes/adminActivityRoutes");
 const adminUserRoutes = require("./routes/adminUserRoutes");
 const donationRoutes = require("./routes/donationRoutes");
 const app = express();
+const allowedOrigins = (process.env.CORS_ORIGIN || "")
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+
+app.use(cors({
+    origin: allowedOrigins.length > 0 ? allowedOrigins : true
+}));
 app.use("/uploads", express.static(path.join(__dirname, "../uploads")));
 app.use(express.json());
 app.use("/api/auth", authRoutes);

@@ -1,6 +1,36 @@
 
 const pool = require("../config/database");
 
+const getConversationAccess = async (contactRequestId, userId) => {
+    const result = await pool.query(
+        `SELECT
+            cr.id,
+            cr.status,
+            rp.user_id AS requester_user_id,
+            dp.user_id AS donor_user_id
+         FROM contact_requests cr
+         JOIN requester_profiles rp ON cr.requester_id = rp.id
+         JOIN donor_profiles dp ON cr.donor_id = dp.id
+         WHERE cr.id = $1`,
+        [contactRequestId]
+    );
+
+    if (result.rows.length === 0) {
+        return { kind: "not_found" };
+    }
+
+    const conversation = result.rows[0];
+    const participant =
+        conversation.requester_user_id === userId ||
+        conversation.donor_user_id === userId;
+
+    if (!participant) return { kind: "forbidden" };
+    if (conversation.status !== "accepted") {
+        return { kind: "not_accepted", status: conversation.status };
+    }
+    return { kind: "accepted", conversation };
+};
+
 // GET ALL MESSAGES IN A CONTACT REQUEST
 const getMessages = async (req, res) => {
     try {
@@ -14,23 +44,16 @@ const getMessages = async (req, res) => {
         }
 
         // Check whether the logged-in user belongs to this accepted conversation
-        const contactResult = await pool.query(
-            `SELECT
-                cr.id,
-                rp.user_id AS requester_user_id,
-                dp.user_id AS donor_user_id
-             FROM contact_requests cr
-             JOIN requester_profiles rp ON cr.requester_id = rp.id
-             JOIN donor_profiles dp ON cr.donor_id = dp.id
-             WHERE cr.id = $1
-             AND cr.status = 'accepted'
-             AND (rp.user_id = $2 OR dp.user_id = $2)`,
-            [contactRequestId, userId]
-        );
-
-        if (contactResult.rows.length === 0) {
-            return res.status(404).json({
-                message: "Accepted conversation not found or you do not have access"
+        const access = await getConversationAccess(contactRequestId, userId);
+        if (access.kind === "not_found") {
+            return res.status(404).json({ message: "Conversation not found" });
+        }
+        if (access.kind === "forbidden") {
+            return res.status(403).json({ message: "You are not part of this conversation" });
+        }
+        if (access.kind === "not_accepted") {
+            return res.status(409).json({
+                message: `Conversation is ${access.status}. It must be accepted before messages can be read.`
             });
         }
 
@@ -87,28 +110,20 @@ const sendMessage = async (req, res) => {
             });
         }
 
-        // Check the accepted contact request and find the other user
-        const contactResult = await pool.query(
-            `SELECT
-                cr.id,
-                rp.user_id AS requester_user_id,
-                dp.user_id AS donor_user_id
-             FROM contact_requests cr
-             JOIN requester_profiles rp ON cr.requester_id = rp.id
-             JOIN donor_profiles dp ON cr.donor_id = dp.id
-             WHERE cr.id = $1
-             AND cr.status = 'accepted'
-             AND (rp.user_id = $2 OR dp.user_id = $2)`,
-            [contactRequestId, userId]
-        );
-
-        if (contactResult.rows.length === 0) {
-            return res.status(404).json({
-                message: "Accepted conversation not found or you do not have access"
+        const access = await getConversationAccess(contactRequestId, userId);
+        if (access.kind === "not_found") {
+            return res.status(404).json({ message: "Conversation not found" });
+        }
+        if (access.kind === "forbidden") {
+            return res.status(403).json({ message: "You are not part of this conversation" });
+        }
+        if (access.kind === "not_accepted") {
+            return res.status(409).json({
+                message: `Conversation is ${access.status}. It must be accepted before messages can be sent.`
             });
         }
 
-        const contact = contactResult.rows[0];
+        const contact = access.conversation;
 
         // Find the receiver
         const receiverId =
@@ -131,13 +146,22 @@ const sendMessage = async (req, res) => {
         );
         // Create notification for the receiver
         try {
+            const senderResult = await pool.query(
+                `SELECT full_name
+                 FROM users
+                 WHERE id = $1`,
+                [userId]
+            );
+            const senderName =
+                senderResult.rows[0]?.full_name || "A BloodLink member";
+
             await pool.query(
                 `INSERT INTO notifications (user_id, type, content)
                   VALUES ($1, $2, $3)`,
                 [
                     receiverId,
                     "new_message",
-                    "You received a new message."
+                    `${senderName} sent you a message.`
                 ]
             );
         } catch (notificationError) {
@@ -169,21 +193,16 @@ const markMessagesAsRead = async (req, res) => {
             });
         }
 
-        // Check that the user belongs to this accepted conversation
-        const contactResult = await pool.query(
-            `SELECT cr.id
-             FROM contact_requests cr
-             JOIN requester_profiles rp ON cr.requester_id = rp.id
-             JOIN donor_profiles dp ON cr.donor_id = dp.id
-             WHERE cr.id = $1
-             AND cr.status = 'accepted'
-             AND (rp.user_id = $2 OR dp.user_id = $2)`,
-            [contactRequestId, userId]
-        );
-
-        if (contactResult.rows.length === 0) {
-            return res.status(404).json({
-                message: "Accepted conversation not found or you do not have access"
+        const access = await getConversationAccess(contactRequestId, userId);
+        if (access.kind === "not_found") {
+            return res.status(404).json({ message: "Conversation not found" });
+        }
+        if (access.kind === "forbidden") {
+            return res.status(403).json({ message: "You are not part of this conversation" });
+        }
+        if (access.kind === "not_accepted") {
+            return res.status(409).json({
+                message: `Conversation is ${access.status}. It must be accepted before messages can be read.`
             });
         }
 

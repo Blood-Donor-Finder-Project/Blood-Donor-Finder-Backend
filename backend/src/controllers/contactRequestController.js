@@ -125,6 +125,16 @@ const createContactRequest = async (req, res) => {
         );
 
         // 10. Create notification for the donor
+        const requesterNameResult = await pool.query(
+            `SELECT u.full_name
+             FROM requester_profiles rp
+             INNER JOIN users u ON rp.user_id = u.id
+             WHERE rp.id = $1`,
+            [requesterId]
+        );
+        const requesterName =
+            requesterNameResult.rows[0]?.full_name || "A requester";
+
         try {
             await pool.query(
                 `INSERT INTO notifications (user_id, type, content)
@@ -132,7 +142,7 @@ const createContactRequest = async (req, res) => {
                 [
                     donorResult.rows[0].user_id,
                     "contact_request",
-                    "You received a new contact request."
+                    `${requesterName} sent you a blood donation contact request.`
                 ]
             );
         } catch (notificationError) {
@@ -169,6 +179,7 @@ const getReceivedContactRequests = async (req, res) => {
                 u.id AS requester_user_id,
                 u.full_name AS requester_name,
                 u.email AS requester_email,
+                u.profile_photo_url AS requester_profile_photo_url,
 
                 rp.phone AS requester_phone,
                 rp.province AS requester_province,
@@ -329,6 +340,7 @@ const getSentContactRequests = async (req, res) => {
                 u.id AS donor_user_id,
                 u.full_name AS donor_name,
                 u.email AS donor_email,
+                u.profile_photo_url AS donor_profile_photo_url,
 
                 dp.phone AS donor_phone,
                 dp.province AS donor_province,

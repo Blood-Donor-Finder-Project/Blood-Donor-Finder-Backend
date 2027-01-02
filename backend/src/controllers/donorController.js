@@ -1,6 +1,6 @@
 
 const pool = require("../config/database");
-// SEARCH AVAILABLE BLOOD DONORS
+// SEARCH SEARCHABLE BLOOD DONORS
 const searchDonors = async (req, res) => {
     try {
         // Get search filters from URL query
@@ -10,18 +10,16 @@ const searchDonors = async (req, res) => {
         let query = `
             SELECT
                 dp.id AS donor_id,
-                u.id AS user_id,
                 u.full_name,
                 dp.blood_group,
-                dp.phone,
-                dp.province,
-                dp.district,
-                dp.availability
+                CONCAT_WS(', ', dp.district, dp.province) AS location,
+                dp.availability,
+                u.profile_photo_url
             FROM donor_profiles dp
             INNER JOIN users u
                 ON dp.user_id = u.id
             WHERE
-                dp.availability = true
+                u.role = 'donor'
                 AND dp.is_searchable = true
                 AND u.account_status = 'active'
         `;
