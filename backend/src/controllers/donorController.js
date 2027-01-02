@@ -9,6 +9,7 @@ const searchDonors = async (req, res) => {
         // Start SQL query
         let query = `
             SELECT
+                dp.id AS donor_id,
                 u.id AS user_id,
                 u.full_name,
                 dp.blood_group,
